@@ -18,3 +18,8 @@
 Mac 端已经用本地 `Example Exam Material/` 中的两段视频验证提取与 PDF 输出。歌德 A1 样例导出 28 页，B1 样例导出 11 页。该素材目录由 Git 忽略。
 
 安卓端已经通过构建和本地 PDF 笔迹回读检查。Galaxy S24 Ultra 上的 S Pen 交互和「我的文件」写回权限还需实机验证。
+
+## 项目记录
+
+- [设计决策](DESIGN_DECISIONS.md)
+- [项目交接](HANDOFF.md)
