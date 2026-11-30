@@ -19,13 +19,13 @@ class PaperView(
     private val sizes: List<PageSize>,
     initial: ExamPreferences,
     private val bitmap: (Int, Int) -> Bitmap?,
-    private val changed: (Ink, Int) -> Unit,
     private val navigated: (ReadingPosition) -> Unit
 ) : View(context) {
     var penColor = 0xFF1247AB.toInt()
     var penWidth = 0.004f
     var eraser = false
-    private var ink: Ink = emptyMap()
+    var ink: Ink = emptyMap()
+        private set
     private val undo = ArrayDeque<Ink>()
     private val redo = ArrayDeque<Ink>()
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -42,6 +42,7 @@ class PaperView(
     private var pageStarts = FloatArray(sizes.size)
     private var contentHeight = 0f
     private var scroll = 0f
+    private var pageOffset = 0f
     private var slide = 0f
     private var zoom = 1f
     private var zoomPage = page
@@ -76,7 +77,7 @@ class PaperView(
     }
 
     fun readingPosition(): ReadingPosition {
-        if (horizontal) return ReadingPosition(page)
+        if (horizontal) return ReadingPosition(page, if (pageHeights[page] > 0) pageOffset / pageHeights[page] else 0f)
         if (zoom > 1f) return ReadingPosition(zoomPage, fractionAtTop(zoomPage))
         return ReadingPosition(verticalPage(), fractionAtTop(verticalPage()))
     }
@@ -94,33 +95,29 @@ class PaperView(
         val old = undo.removeLastOrNull() ?: return
         redo.addLast(ink)
         ink = old
-        notifyEdit(readingPosition().page)
+        invalidate()
     }
 
     fun redo() {
         val restored = redo.removeLastOrNull() ?: return
         undo.addLast(ink)
         ink = restored
-        notifyEdit(readingPosition().page)
+        invalidate()
     }
 
     fun clear() {
         if (ink.isEmpty()) return
         val before = ink
         ink = emptyMap()
-        record(before, readingPosition().page)
+        record(before)
     }
 
-    private fun record(before: Ink, index: Int) {
+    private fun record(before: Ink) {
         if (before == ink) return
         undo.addLast(before)
         if (undo.size > 100) undo.removeFirst()
         redo.clear()
-        notifyEdit(index)
-    }
 
-    private fun notifyEdit(index: Int) {
-        changed(ink, index)
         invalidate()
     }
 
@@ -131,7 +128,7 @@ class PaperView(
         initialPosition = null
         var top = 0f
         sizes.forEachIndexed { i, size ->
-            val scale = min(w / size.width, h / size.height)
+            val scale = if (w > h) w / size.width else min(w / size.width, h / size.height)
             pageWidths[i] = size.width * scale
             pageHeights[i] = size.height * scale
             pageStarts[i] = top
@@ -144,9 +141,12 @@ class PaperView(
     private fun restore(position: ReadingPosition) {
         page = position.page.coerceIn(sizes.indices)
         scroll = (pageStarts[page] + pageHeights[page] * position.offset).coerceIn(0f, maxScroll())
+        pageOffset = (pageHeights[page] * position.offset).coerceIn(0f, maxPageOffset())
         zoom = 1f
         slide = 0f
     }
+
+    private fun maxPageOffset() = (pageHeights[page] - height).coerceAtLeast(0f)
 
     private fun maxScroll() = (contentHeight - height).coerceAtLeast(0f)
 
@@ -154,7 +154,8 @@ class PaperView(
         val w = pageWidths[index]
         val h = pageHeights[index]
         val x = (width - w) / 2f + if (horizontal) (index - page) * (width + gap) + slide else 0f
-        val y = if (horizontal) (height - h) / 2f else pageStarts[index] - scroll
+        val y = if (!horizontal) pageStarts[index] - scroll
+            else (height - h).coerceAtLeast(0f) / 2f - if (index == page) pageOffset else 0f
         return RectF(x, y, x + w, y + h)
     }
 
@@ -243,7 +244,7 @@ class PaperView(
                     ink = ink + (strokePage to (ink[strokePage].orEmpty() +
                         Stroke(points.toList(), penColor, penWidth)))
                 }
-                record(beforeStroke, strokePage)
+                record(beforeStroke)
             }
         }
         points.clear()
@@ -333,6 +334,7 @@ class PaperView(
                         boundZoom()
                     } else if (!pinched) {
                         if (horizontal) {
+                            pageOffset = (pageOffset - dy).coerceIn(0f, maxPageOffset())
                             slide = (slide + dx).coerceIn(-width.toFloat(), width.toFloat())
                             if (page == 0 && slide > 0 || page == sizes.lastIndex && slide < 0) slide = 0f
                         } else {
@@ -353,6 +355,7 @@ class PaperView(
             }
             MotionEvent.ACTION_UP -> {
                 if (horizontal && !pinched && zoom <= 1f && abs(slide) > width * 0.16f) {
+                    pageOffset = 0f
                     page = (page + if (slide < 0f) 1 else -1).coerceIn(sizes.indices)
                 }
                 slide = 0f

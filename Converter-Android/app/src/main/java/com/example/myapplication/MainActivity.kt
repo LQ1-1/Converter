@@ -1,5 +1,9 @@
 package com.example.myapplication
 
+import android.content.Context
+import android.database.Cursor
+import android.widget.CursorAdapter
+import android.widget.ListView
 import android.app.AlertDialog
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -11,12 +15,14 @@ import android.os.Bundle
 import android.provider.DocumentsContract
 import android.text.format.DateUtils
 import android.util.LruCache
+import android.view.View
+import android.view.MotionEvent
+import android.widget.FrameLayout
 import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
@@ -33,7 +39,8 @@ class MainActivity : ComponentActivity() {
     private val renderer = Executors.newSingleThreadExecutor()
     private var session: Session? = null
     private var paper: PaperView? = null
-    private var saveStatus: TextView? = null
+    private var drawer: View? = null
+    private var toggleDrawer: ((Boolean) -> Unit)? = null
     private var generation = 0
     private var folderRequest: Session? = null
     private var currentUri: Uri? = null
@@ -51,13 +58,21 @@ class MainActivity : ComponentActivity() {
         var editingPage = 0
     }
 
+    private val pickPdf = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val data = result.data ?: return@registerForActivityResult
+        val uri = data.data ?: return@registerForActivityResult
+        if (result.resultCode == RESULT_OK) {
+            files.retain(uri, data.flags)
+            open(uri)
+        }
+    }
+
     private val pickFolder = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val active = folderRequest ?: session ?: return@registerForActivityResult
         folderRequest = null
         val folder = result.data?.data
         if (folder == null) {
             active.choosingFolder = false
-            if (active == session) showStatus("笔迹暂存在本机。可重试保存。")
         } else {
             files.retain(folder, result.data?.flags ?: 0)
             io.execute {
@@ -85,7 +100,9 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (session != null || currentUri != null) {
+                if (drawer?.visibility == View.VISIBLE) {
+                    toggleDrawer?.invoke(false)
+                } else if (session != null || currentUri != null) {
                     generation++
                     closeExam()
                     showRecent()
@@ -112,35 +129,75 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
+    private fun browsePdf() {
+        pickPdf.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "application/pdf"
+        })
+    }
+
     private fun showRecent() {
         currentUri = null
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         root.removeAllViews()
         root.setBackgroundColor(0xFFF5F7FA.toInt())
-        root.addView(title("最近编辑的试卷"))
-        val items = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        root.addView(button("浏览 PDF 文件") { browsePdf() })
+        root.addView(title("最近编辑"))
+        val list = ListView(this).apply {
             setPadding(dp(18), 0, dp(18), dp(18))
+            dividerHeight = dp(8)
         }
-        val recent = files.recent()
-        if (recent.isEmpty()) items.addView(label("从三星「我的文件」打开 PDF 开始作答。"))
-        else {
-            recent.forEach { exam ->
-                val card = LinearLayout(this).apply {
+        val adapter = object : CursorAdapter(this, null, 0) {
+            override fun newView(context: Context, cursor: Cursor, parent: ViewGroup): View =
+                LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(14), dp(10), dp(14), dp(10))
                     setBackgroundColor(Color.WHITE)
+                    addView(label("").apply { setTypeface(typeface, Typeface.BOLD) })
+                    addView(label("").apply { textSize = 13f })
                 }
-                card.addView(label(exam.name).apply { setTypeface(typeface, Typeface.BOLD) })
+
+            override fun bindView(view: View, context: Context, cursor: Cursor) {
+                val exam = files.recentItem(cursor)
+                val card = view as LinearLayout
+                (card.getChildAt(0) as TextView).text = exam.name
                 val time = DateUtils.getRelativeTimeSpanString(exam.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
-                card.addView(label("第 ${exam.page + 1} 页 · $time").apply { textSize = 13f })
-                items.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+                (card.getChildAt(1) as TextView).text = "第 ${exam.page + 1} 页 · $time"
+                card.tag = exam
             }
         }
-        root.addView(ScrollView(this).apply { addView(items) })
+        list.adapter = adapter
+        list.setOnItemClickListener { _, row, _, _ ->
+            val uri = (row.tag as RecentExam).uri
+            if (uri == null) browsePdf() else open(uri, fromRecent = true)
+        }
+        list.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) { adapter.changeCursor(null) }
+        })
+        root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+        io.execute {
+            val result = runCatching {
+                files.recent().also { cursor ->
+                    try { cursor.count } catch (error: Exception) { cursor.close(); throw error }
+                }
+            }
+            runOnUiThread {
+                if (list.parent !== root || isDestroyed || isFinishing) {
+                    result.getOrNull()?.close()
+                } else result.onSuccess { cursor ->
+                    adapter.changeCursor(cursor)
+                    if (cursor.count == 0) {
+                        val empty = label("选择 PDF 开始作答。")
+                        root.addView(empty)
+                        list.emptyView = empty
+                    }
+                }.onFailure { showStatus("无法加载最近编辑。\n${message(it)}") }
+            }
+        }
     }
 
-    private fun open(uri: Uri, offerCopy: Boolean = true) {
+    private fun open(uri: Uri, offerCopy: Boolean = true, fromRecent: Boolean = false) {
         val request = ++generation
         closeExam()
         currentUri = uri
@@ -153,13 +210,14 @@ class MainActivity : ComponentActivity() {
                         exam.pdf.close()
                         exam.source.delete()
                     } else {
+                        files.rememberOpenedLocation(exam)
                         val active = Session(exam, files.preferences(exam.id))
                         session = active
                         val previousCopy = if (offerCopy) files.copyFor(exam) else null
                         if (previousCopy == null) showPaper(active)
                         else AlertDialog.Builder(this)
                             .setTitle("找到上次的作答副本")
-                            .setPositiveButton("继续作答") { _, _ -> open(previousCopy, false) }
+                            .setPositiveButton("继续作答") { _, _ -> open(previousCopy, false, fromRecent) }
                             .setNegativeButton("打开原卷") { _, _ -> showPaper(active) }
                             .setOnCancelListener { showPaper(active) }
                             .show()
@@ -169,8 +227,13 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     if (request == generation && !isDestroyed) {
                         showRecent()
-                        AlertDialog.Builder(this).setTitle("无法打开试卷")
-                            .setMessage(message(error)).setPositiveButton("确定", null).show()
+                        val dialog = AlertDialog.Builder(this).setTitle("无法打开试卷")
+                            .setMessage(message(error))
+                        if (fromRecent) {
+                            dialog.setPositiveButton("重新选择 PDF") { _, _ -> browsePdf() }
+                                .setNegativeButton("取消", null)
+                        } else dialog.setPositiveButton("确定", null)
+                        dialog.show()
                     }
                 }
             }
@@ -183,10 +246,10 @@ class MainActivity : ComponentActivity() {
         val view = PaperView(
             this, active.exam.pdf.sizes, active.preferences,
             bitmap = { page, width -> image(active, page, width) },
-            changed = { ink, page -> saveInk(active, ink, page) },
             navigated = { position ->
                 active.preferences = active.preferences.copy(position = position)
-                files.remember(active.exam.id, active.preferences)
+                val preferences = active.preferences
+                io.execute { files.remember(active.exam.id, preferences) }
             }
         )
         paper = view
@@ -202,7 +265,23 @@ class MainActivity : ComponentActivity() {
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(button("设置") { settings(active, view) })
-        root.addView(header)
+        val surface = FrameLayout(this)
+        root.addView(surface, LinearLayout.LayoutParams(-1, -1))
+        surface.addView(view, FrameLayout.LayoutParams(-1, -1))
+        val overlay = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        surface.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            isClickable = true
+            visibility = View.GONE
+        }
+        drawer = panel
+        overlay.addView(panel)
+        panel.addView(header)
+        header.addView(button("保存") {
+            saveInk(active, view.ink, view.readingPosition().page)
+        })
 
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val pen = button("笔 ✓") {}
@@ -215,22 +294,31 @@ class MainActivity : ComponentActivity() {
         tools.addView(button("粗细") { chooseWidth(view) })
         tools.addView(button("撤销") { view.undo() })
         tools.addView(button("重做") { view.redo() })
-        root.addView(HorizontalScrollView(this).apply {
+        panel.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(tools)
         })
-        root.addView(view, LinearLayout.LayoutParams(-1, 0, 1f))
-        saveStatus = label("").apply {
-            textSize = 12f
-            setPadding(dp(12), dp(4), dp(12), dp(4))
-            setOnClickListener { if (active.folderNeeded) requestFolder(active) }
-            isClickable = true
+        val handle = button("工具 ▾") {}
+        overlay.addView(handle, LinearLayout.LayoutParams(-2, dp(40)).apply { gravity = Gravity.END })
+        fun expand(open: Boolean) {
+            panel.visibility = if (open) View.VISIBLE else View.GONE
+            handle.text = if (open) "收起 ▴" else "工具 ▾"
         }
-        root.addView(saveStatus)
+        toggleDrawer = ::expand
+        handle.setOnClickListener { expand(panel.visibility != View.VISIBLE) }
+        var downY = 0f
+        handle.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> downY = event.rawY
+                MotionEvent.ACTION_UP -> {
+                    val delta = event.rawY - downY
+                    if (kotlin.math.abs(delta) > android.view.ViewConfiguration.get(this).scaledTouchSlop)
+                        expand(delta > 0) else v.performClick()
+                }
+            }
+            true
+        }
         orient(active.preferences)
-        if (files.pending(active.exam.id).exists() && files.copyFor(active.exam) == null) {
-            saveInk(active, active.exam.pdf.ink, active.preferences.position.page)
-        } else showStatus("第 ${active.preferences.position.page + 1} 页 · 已打开")
     }
 
     private fun image(active: Session, page: Int, width: Int): Bitmap? {
@@ -262,7 +350,8 @@ class MainActivity : ComponentActivity() {
                 active.preferences = if (option == 0) active.preferences.copy(landscape = checked)
                     else active.preferences.copy(horizontal = checked)
                 view.useHorizontal(active.preferences.horizontal)
-                files.remember(active.exam.id, active.preferences)
+                val preferences = active.preferences
+                io.execute { files.remember(active.exam.id, preferences) }
                 orient(active.preferences)
             }
             .setPositiveButton("完成", null)
@@ -294,7 +383,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun saveInk(active: Session, ink: Ink, page: Int) {
-        showStatus("正在自动保存…")
+        if (active.choosingFolder) return
         io.execute {
             active.editingPage = page
             val pending = try {
@@ -303,9 +392,9 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread { if (active == session) showStatus("无法暂存笔迹。\n${message(error)}") }
                 return@execute
             }
-            files.markEdited(active.exam.id, active.targetName, page)
+            files.markEdited(active.exam.id, active.targetName, page, active.target)
             if (active.folderNeeded) {
-                runOnUiThread { if (active == session) showStatus("笔迹暂存在本机。点此选择保存目录。") }
+                runOnUiThread { if (active == session && !isDestroyed) requestFolder(active) }
                 return@execute
             }
 
@@ -328,7 +417,6 @@ class MainActivity : ComponentActivity() {
     private fun requestFolder(active: Session) {
         if (active.choosingFolder) return
         active.choosingFolder = true
-        showStatus("笔迹暂存在本机。点此选择保存目录。")
         AlertDialog.Builder(this)
             .setTitle("需要选择保存目录")
             .setMessage("无法写回 PDF，也无法在原目录自动创建副本。请选择原目录或另一个可写的目录。")
@@ -351,7 +439,7 @@ class MainActivity : ComponentActivity() {
         active.target = uri
         active.targetName = files.displayName(uri)
         active.folderNeeded = false
-        files.markEdited(active.exam.id, active.targetName, active.editingPage)
+        files.markEdited(active.exam.id, active.targetName, active.editingPage, active.target)
         completeSave(active, pending)
     }
 
@@ -362,7 +450,6 @@ class MainActivity : ComponentActivity() {
         }
         runOnUiThread {
             active.choosingFolder = false
-            if (active == session) showStatus("已保存 · ${active.targetName}")
         }
     }
 
@@ -371,7 +458,8 @@ class MainActivity : ComponentActivity() {
         paper?.publishPosition()
         session = null
         paper = null
-        saveStatus = null
+        drawer = null
+        toggleDrawer = null
         renderer.execute {
             active.exam.pdf.close()
             io.execute {
@@ -399,7 +487,10 @@ class MainActivity : ComponentActivity() {
             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
-    private fun showStatus(message: String) { saveStatus?.text = message }
+    private fun showStatus(message: String) {
+        if (!isDestroyed && !isFinishing) AlertDialog.Builder(this)
+            .setMessage(message).setPositiveButton("确定", null).show()
+    }
     private fun message(error: Throwable) = error.localizedMessage ?: "请重试。"
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 

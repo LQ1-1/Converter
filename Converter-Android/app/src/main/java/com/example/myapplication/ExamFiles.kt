@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.database.Cursor
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -19,7 +20,7 @@ data class ExamPreferences(
     val position: ReadingPosition = ReadingPosition()
 )
 
-data class RecentExam(val name: String, val page: Int, val date: Long)
+data class RecentExam(val name: String, val page: Int, val date: Long, val uri: Uri?)
 data class OpenExam(
     val uri: Uri, val name: String, val source: File, val id: String,
     val signature: String, val pdf: ExamPdf
@@ -29,7 +30,7 @@ class ExamFiles(context: Context) {
     private val resolver = context.contentResolver
     private val temporary = context.cacheDir
     private val recovery = File(context.filesDir, "pending").apply { mkdirs() }
-    private val prefs = context.getSharedPreferences("exams", Context.MODE_PRIVATE)
+    private val history = ExamHistory.get(context)
 
     fun open(uri: Uri): OpenExam {
         val file = File.createTempFile("exam-source-", ".pdf", temporary)
@@ -162,35 +163,46 @@ class ExamFiles(context: Context) {
     }
 
     fun preferences(id: String): ExamPreferences {
-        val data = entry(id)
+        val data = history.entry(id)
         return ExamPreferences(data.optBoolean("landscape"), data.optBoolean("horizontal"),
             ReadingPosition(data.optInt("page"), data.optDouble("offset", 0.0).toFloat()))
     }
 
     @Synchronized
     fun remember(id: String, values: ExamPreferences) {
-        val entry = entry(id).put("landscape", values.landscape).put("horizontal", values.horizontal)
-            .put("page", values.position.page).put("offset", values.position.offset.toDouble())
-        prefs.edit().putString("exam:$id", entry.toString()).apply()
+        history.edit(id) { entry ->
+            entry.put("landscape", values.landscape).put("horizontal", values.horizontal)
+                .put("page", values.position.page).put("offset", values.position.offset.toDouble())
+        }
     }
 
     @Synchronized
-    fun markEdited(id: String, name: String, page: Int) {
-        val entry = entry(id).put("date", System.currentTimeMillis())
-            .put("name", name).put("editedPage", page)
-        prefs.edit().putString("exam:$id", entry.toString()).apply()
+    fun markEdited(id: String, name: String, page: Int, uri: Uri) {
+        history.edit(id) { entry ->
+            entry.put("date", System.currentTimeMillis())
+                .put("name", name).put("editedPage", page).put("recentUri", uri.toString())
+        }
     }
 
-    fun recent(): List<RecentExam> = prefs.all.keys.asSequence()
-        .filter { it.startsWith("exam:") }.map { entry(it.removePrefix("exam:")) }
-        .filter { it.has("date") }
-        .map { RecentExam(it.getString("name"), it.optInt("editedPage"), it.getLong("date")) }
-        .sortedByDescending { it.date }.toList()
+    @Synchronized
+    fun rememberOpenedLocation(exam: OpenExam) {
+        if (!history.entry(exam.id).has("date") || copyFor(exam) != null) return
+        history.edit(exam.id) { it.put("recentUri", exam.uri.toString()).put("name", exam.name) }
+    }
+
+    fun recent(): Cursor = history.recent()
+
+    fun recentItem(cursor: Cursor): RecentExam {
+        val data = JSONObject(cursor.getString(cursor.getColumnIndexOrThrow("data")))
+        val location = data.optString("recentUri").ifEmpty { data.optString("copy") }
+        return RecentExam(data.getString("name"), data.optInt("editedPage"), data.getLong("date"),
+            location.takeIf(String::isNotEmpty)?.let(Uri::parse))
+    }
 
     fun copyFor(exam: OpenExam): Uri? = copyFor(exam.id, exam.uri, exam.signature)
 
     private fun copyFor(id: String, uri: Uri, signature: String): Uri? {
-        val entry = entry(id)
+        val entry = history.entry(id)
         return entry.optString("copy").takeIf {
             it.isNotEmpty() && it != uri.toString() &&
                 (entry.optString("copySource") == uri.toString() || entry.optString("rawSignature") == signature)
@@ -199,10 +211,9 @@ class ExamFiles(context: Context) {
 
     @Synchronized
     fun rememberCopy(exam: OpenExam, copy: Uri) {
-        val entry = entry(exam.id).put("copySource", exam.uri.toString())
-            .put("copy", copy.toString()).put("rawSignature", exam.signature)
-        prefs.edit().putString("exam:${exam.id}", entry.toString()).apply()
+        history.edit(exam.id) { entry ->
+            entry.put("copySource", exam.uri.toString())
+                .put("copy", copy.toString()).put("rawSignature", exam.signature)
+        }
     }
-
-    private fun entry(id: String): JSONObject = JSONObject(prefs.getString("exam:$id", "{}") ?: "{}")
 }
