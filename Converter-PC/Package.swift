@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "ExamPrepare",
+    name: "Converter",
     platforms: [.macOS(.v13)],
-    targets: [.executableTarget(name: "ExamPrepare")]
+    targets: [.executableTarget(name: "Converter")]
 )

@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @main
-struct ExamPrepareApp: App {
+struct ConverterApp: App {
     static func main() {
         let args = CommandLine.arguments
         guard args.count == 4, args[1] == "--extract" else {
@@ -28,16 +28,16 @@ struct ExamPrepareApp: App {
     }
 
     private static func runApp() {
-        typealias Lifecycle = ExamPrepareWindow
+        typealias Lifecycle = ConverterWindow
         Lifecycle.main()
     }
 
     var body: some Scene { WindowGroup { ExamWorkspace() } }
 }
 
-private struct ExamPrepareWindow: App {
+private struct ConverterWindow: App {
     var body: some Scene {
-        WindowGroup("试卷提取") {
+        WindowGroup("Converter") {
             ExamWorkspace().frame(minWidth: 900, minHeight: 640)
         }
         .defaultSize(width: 1120, height: 760)
@@ -64,7 +64,7 @@ private struct ExamWorkspace: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("试卷提取").font(.title2.bold())
+                Text("Converter").font(.title2.bold())
                 Spacer()
                 if let video { Text(video.url.lastPathComponent).lineLimit(1).foregroundStyle(.secondary) }
             }

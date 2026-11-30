@@ -1,4 +1,4 @@
-# Mac 端 · 视频提取试卷
+# Mac 端 · Converter
 
 Mac 应用使用 SwiftUI 提供界面，用 AVFoundation 在后台解码本地视频。每个稳定画面生成一页，导出的 PDF 页面沿用裁剪后的宽高比。
 
@@ -6,11 +6,11 @@ Mac 应用使用 SwiftUI 提供界面，用 AVFoundation 在后台解码本地�
 
 需要 macOS 13 或更新版本，以及支持 Swift 5.9 的 Xcode 或 Swift 工具链。
 
-- **Xcode**。打开 [Package.swift](Package.swift)，选择 `ExamPrepare` 方案和 `My Mac`，按 **⌘R**。
+- **Xcode**。打开 [Package.swift](Package.swift)，选择 `Converter` 方案和 `My Mac`，按 **⌘R**。
 - **终端**。在本模块目录运行：
 
   ```bash
-  swift run ExamPrepare
+  swift run Converter
   ```
 
 ## 提取与导出
@@ -28,12 +28,12 @@ Mac 应用使用 SwiftUI 提供界面，用 AVFoundation 在后台解码本地�
 ```bash
 swift build
 mkdir -p /tmp/exam-pdf-check
-swift run ExamPrepare --extract "/路径/试卷视频.mp4" /tmp/exam-pdf-check
+swift run Converter --extract "/路径/试卷视频.mp4" /tmp/exam-pdf-check
 ```
 
 样例验证时检查题目与答案的排列、短暂出现的答案页，以及重复导出时的文件编号。
 
 ## 源码入口
 
-- [ExamPrepareApp.swift](Sources/ExamPrepare/ExamPrepareApp.swift) 管理拖入、裁剪、进度、缩略图和时间轴。
-- [VideoExam.swift](Sources/ExamPrepare/VideoExam.swift) 读取视频帧、判断画面是否稳定并生成 PDF。
+- [ConverterApp.swift](Sources/Converter/ConverterApp.swift) 管理拖入、裁剪、进度、缩略图和时间轴。
+- [VideoExam.swift](Sources/Converter/VideoExam.swift) 读取视频帧、判断画面是否稳定并生成 PDF。
