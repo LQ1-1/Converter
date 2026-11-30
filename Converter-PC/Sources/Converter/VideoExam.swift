@@ -19,6 +19,15 @@ enum ExamError: LocalizedError {
         case .pdf: return "无法生成 PDF。"
         }
     }
+
+    var englishDescription: String {
+        switch self {
+        case .noVideo: return "Could not read video frames."
+        case .noPages: return "No stable pages were found. You can add frames from the timeline."
+        case .invalidCrop: return "The crop area is too small. Select a larger area."
+        case .pdf: return "Could not create the PDF."
+        }
+    }
 }
 
 struct VideoExam {

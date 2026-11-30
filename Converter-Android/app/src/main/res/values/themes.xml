@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.MyApplication" parent="android:Theme.Material.Light.NoActionBar"/>
+    <style name="Theme.MyApplication" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:alertDialogTheme">@style/Theme.Converter.Dialog.Day</item>
+    </style>
+    <style name="Theme.Converter.Night" parent="android:Theme.Material.NoActionBar">
+        <item name="android:alertDialogTheme">@style/Theme.Converter.Dialog.Night</item>
+    </style>
+    <style name="Theme.Converter.Dialog.Day" parent="android:Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">#164D83</item>
+    </style>
+    <style name="Theme.Converter.Dialog.Night" parent="android:Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">#AFCFFF</item>
+    </style>
 </resources>

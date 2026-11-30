@@ -13,6 +13,8 @@ import java.io.IOException
 import java.security.DigestInputStream
 import java.security.MessageDigest
 
+internal class ExamFileException(val textId: Int) : IOException()
+
 data class ReadingPosition(val page: Int = 0, val offset: Float = 0f)
 
 data class ExamPreferences(
@@ -37,7 +39,7 @@ class ExamFiles(context: Context) {
         try {
             val digest = MessageDigest.getInstance("SHA-256")
             DigestInputStream(
-                resolver.openInputStream(uri) ?: throw IOException("无法读取试卷。"),
+                resolver.openInputStream(uri) ?: throw ExamFileException(R.string.read_pdf_failed),
                 digest
             ).use { input -> file.outputStream().use { input.copyTo(it) } }
             val originalPdf = ExamPdf.open(file)
@@ -61,7 +63,7 @@ class ExamFiles(context: Context) {
         try {
             ExamPdf.write(exam.source, candidate, exam.id, ink)
             val pending = pending(exam.id)
-            if (!candidate.renameTo(pending)) throw IOException("无法在本机暂存笔迹。")
+            if (!candidate.renameTo(pending)) throw ExamFileException(R.string.local_stage_failed)
             return pending
         } finally {
             candidate.delete()
@@ -70,7 +72,7 @@ class ExamFiles(context: Context) {
 
     fun overwrite(uri: Uri, pending: File, previous: File? = null) {
         val descriptor = resolver.openFileDescriptor(uri, "rw")
-            ?: throw IOException("无法写入 PDF。")
+            ?: throw ExamFileException(R.string.write_pdf_failed)
         ParcelFileDescriptor.AutoCloseOutputStream(descriptor).use { output ->
             try {
                 replaceContents(output, pending)
@@ -95,7 +97,7 @@ class ExamFiles(context: Context) {
         val stem = if (sourceName.endsWith(".pdf", true)) sourceName.dropLast(4) else sourceName
         if (folder == null && source.scheme == "file") {
             val directory = source.path?.let(::File)?.parentFile
-                ?: throw IOException("无法访问原文件所在目录。")
+                ?: throw ExamFileException(R.string.source_folder_failed)
             val target = generateSequence(0) { it + 1 }
                 .map { File(directory, copyName(stem, it)) }.first { it.createNewFile() }
             try {
@@ -108,7 +110,7 @@ class ExamFiles(context: Context) {
         }
         val parent = if (folder != null)
             DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
-        else originalParent(source) ?: throw IOException("无法访问原文件所在目录。")
+        else originalParent(source) ?: throw ExamFileException(R.string.source_folder_failed)
         val directoryId = DocumentsContract.getDocumentId(parent)
         val tree = folder ?: resolver.persistedUriPermissions.asSequence()
             .filter { it.isReadPermission && it.isWritePermission && it.uri.authority == parent.authority }
@@ -122,13 +124,13 @@ class ExamFiles(context: Context) {
         val names = mutableSetOf<String>()
         resolver.query(children, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME), null, null, null)
             ?.use { cursor -> while (cursor.moveToNext()) names.add(cursor.getString(0).lowercase()) }
-            ?: throw IOException("无法读取目录。")
+            ?: throw ExamFileException(R.string.read_folder_failed)
         val knownName = generateSequence(0) { it + 1 }
             .map { copyName(stem, it) }
             .first { it.lowercase() !in names }
         val writableParent = if (tree != null) DocumentsContract.buildDocumentUriUsingTree(tree, directoryId) else parent
         val target = DocumentsContract.createDocument(resolver, writableParent, "application/pdf", knownName)
-            ?: throw IOException("无法在这里创建 PDF。")
+            ?: throw ExamFileException(R.string.create_pdf_failed)
         try {
             overwrite(target, pending)
             return target
@@ -155,7 +157,7 @@ class ExamFiles(context: Context) {
     fun displayName(uri: Uri): String = runCatching {
         resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
             ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "试卷.pdf"
+    }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast('/') ?: "Converter.pdf"
 
     fun retain(uri: Uri, flags: Int) {
         val mode = flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)

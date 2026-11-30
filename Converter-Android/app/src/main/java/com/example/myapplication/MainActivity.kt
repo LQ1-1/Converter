@@ -1,6 +1,17 @@
 package com.example.myapplication
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
+import android.view.ContextThemeWrapper
+import android.util.TypedValue
+import android.widget.CheckBox
+import android.widget.RadioButton
+import android.widget.RadioGroup
+import androidx.core.view.WindowCompat
+import java.text.DateFormat
+import java.util.Date
+import java.util.Locale
 import android.database.Cursor
 import android.widget.CursorAdapter
 import android.widget.ListView
@@ -13,7 +24,6 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Bundle
 import android.provider.DocumentsContract
-import android.text.format.DateUtils
 import android.util.LruCache
 import android.view.View
 import android.view.MotionEvent
@@ -34,6 +44,13 @@ import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     private lateinit var files: ExamFiles
+    private val appearance by lazy { getSharedPreferences("appearance", MODE_PRIVATE) }
+    private var locale = Locale.SIMPLIFIED_CHINESE
+    private var night = false
+    private lateinit var ui: Context
+    private val homeColor get() = if (night) 0xFF12171D.toInt() else 0xFFF5F7FA.toInt()
+    private val surfaceColor get() = if (night) 0xFF222A33.toInt() else Color.WHITE
+    private val textColor get() = if (night) 0xFFE9EFF6.toInt() else 0xFF182E42.toInt()
     private lateinit var root: LinearLayout
     private val io = Executors.newSingleThreadExecutor()
     private val renderer = Executors.newSingleThreadExecutor()
@@ -81,7 +98,7 @@ class MainActivity : ComponentActivity() {
                     .onSuccess { onCopied(active, it, pending) }
                     .onFailure { error -> runOnUiThread {
                         active.choosingFolder = false
-                        if (active == session) showStatus("无法保存副本。\n${message(error)}")
+                        if (active == session) showStatus(t(R.string.copy_failed, message(error)))
                     } }
             }
         }
@@ -91,6 +108,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         PDFBoxResourceLoader.init(applicationContext)
         files = ExamFiles(this)
+        updateAppearance(appearance.getBoolean("english", false), appearance.getBoolean("night", false))
         root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
             val safe = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
@@ -140,19 +158,23 @@ class MainActivity : ComponentActivity() {
         currentUri = null
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         root.removeAllViews()
-        root.setBackgroundColor(0xFFF5F7FA.toInt())
-        root.addView(button("浏览 PDF 文件") { browsePdf() })
-        root.addView(title("最近编辑"))
-        val list = ListView(this).apply {
+        root.setBackgroundColor(homeColor)
+        root.addView(LinearLayout(ui).apply {
+            addView(button(t(R.string.browse_pdf)) { browsePdf() }, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(button(t(R.string.settings)) { settings() }, LinearLayout.LayoutParams(0, -2, 1f))
+        })
+        root.addView(title(t(R.string.recent)))
+        val list = ListView(ui).apply {
             setPadding(dp(18), 0, dp(18), dp(18))
             dividerHeight = dp(8)
         }
-        val adapter = object : CursorAdapter(this, null, 0) {
+        val dateFormat = DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT, locale)
+        val adapter = object : CursorAdapter(ui, null, 0) {
             override fun newView(context: Context, cursor: Cursor, parent: ViewGroup): View =
                 LinearLayout(context).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(dp(14), dp(10), dp(14), dp(10))
-                    setBackgroundColor(Color.WHITE)
+                    setBackgroundColor(surfaceColor)
                     addView(label("").apply { setTypeface(typeface, Typeface.BOLD) })
                     addView(label("").apply { textSize = 13f })
                 }
@@ -161,8 +183,8 @@ class MainActivity : ComponentActivity() {
                 val exam = files.recentItem(cursor)
                 val card = view as LinearLayout
                 (card.getChildAt(0) as TextView).text = exam.name
-                val time = DateUtils.getRelativeTimeSpanString(exam.date, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)
-                (card.getChildAt(1) as TextView).text = "第 ${exam.page + 1} 页 · $time"
+                val time = dateFormat.format(Date(exam.date))
+                (card.getChildAt(1) as TextView).text = t(R.string.recent_detail, exam.page + 1, time)
                 card.tag = exam
             }
         }
@@ -188,11 +210,11 @@ class MainActivity : ComponentActivity() {
                 } else result.onSuccess { cursor ->
                     adapter.changeCursor(cursor)
                     if (cursor.count == 0) {
-                        val empty = label("选择 PDF 开始作答。")
+                        val empty = label(t(R.string.pick_to_start))
                         root.addView(empty)
                         list.emptyView = empty
                     }
-                }.onFailure { showStatus("无法加载最近编辑。\n${message(it)}") }
+                }.onFailure { showStatus(t(R.string.recent_failed, message(it))) }
             }
         }
     }
@@ -202,7 +224,7 @@ class MainActivity : ComponentActivity() {
         closeExam()
         currentUri = uri
         root.removeAllViews()
-        root.addView(title("正在打开试卷"))
+        root.addView(title(t(R.string.opening)))
         io.execute {
             runCatching { files.open(uri) }.onSuccess { exam ->
                 runOnUiThread {
@@ -215,10 +237,10 @@ class MainActivity : ComponentActivity() {
                         session = active
                         val previousCopy = if (offerCopy) files.copyFor(exam) else null
                         if (previousCopy == null) showPaper(active)
-                        else AlertDialog.Builder(this)
-                            .setTitle("找到上次的作答副本")
-                            .setPositiveButton("继续作答") { _, _ -> open(previousCopy, false, fromRecent) }
-                            .setNegativeButton("打开原卷") { _, _ -> showPaper(active) }
+                        else dialogBuilder()
+                            .setTitle(t(R.string.copy_found))
+                            .setPositiveButton(t(R.string.continue_exam)) { _, _ -> open(previousCopy, false, fromRecent) }
+                            .setNegativeButton(t(R.string.open_original)) { _, _ -> showPaper(active) }
                             .setOnCancelListener { showPaper(active) }
                             .show()
                     }
@@ -227,12 +249,12 @@ class MainActivity : ComponentActivity() {
                 runOnUiThread {
                     if (request == generation && !isDestroyed) {
                         showRecent()
-                        val dialog = AlertDialog.Builder(this).setTitle("无法打开试卷")
+                        val dialog = dialogBuilder().setTitle(t(R.string.open_failed))
                             .setMessage(message(error))
                         if (fromRecent) {
-                            dialog.setPositiveButton("重新选择 PDF") { _, _ -> browsePdf() }
-                                .setNegativeButton("取消", null)
-                        } else dialog.setPositiveButton("确定", null)
+                            dialog.setPositiveButton(t(R.string.pick_again)) { _, _ -> browsePdf() }
+                                .setNegativeButton(t(R.string.cancel), null)
+                        } else dialog.setPositiveButton(t(R.string.ok), null)
                         dialog.show()
                     }
                 }
@@ -240,10 +262,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showPaper(active: Session) {
+    private fun showPaper(active: Session, existing: PaperView? = null) {
+        val expanded = drawer?.visibility == View.VISIBLE
+        if (existing != null) (existing.parent as? ViewGroup)?.removeView(existing)
         root.removeAllViews()
-        root.setBackgroundColor(Color.WHITE)
-        val view = PaperView(
+        root.setBackgroundColor(surfaceColor)
+        val view = existing ?: PaperView(
             this, active.exam.pdf.sizes, active.preferences,
             bitmap = { page, width -> image(active, page, width) },
             navigated = { position ->
@@ -253,9 +277,11 @@ class MainActivity : ComponentActivity() {
             }
         )
         paper = view
-        view.startInk(active.exam.pdf.ink)
+        if (existing == null) view.startInk(active.exam.pdf.ink)
+        view.setNightMode(night)
+        view.contentDescription = t(R.string.paper_description)
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(button("返回") {
+        header.addView(button(t(R.string.back)) {
             generation++
             closeExam()
             showRecent()
@@ -264,7 +290,7 @@ class MainActivity : ComponentActivity() {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        header.addView(button("设置") { settings(active, view) })
+        header.addView(button(t(R.string.settings)) { settings(active, view) })
         val surface = FrameLayout(this)
         root.addView(surface, LinearLayout.LayoutParams(-1, -1))
         surface.addView(view, FrameLayout.LayoutParams(-1, -1))
@@ -272,39 +298,45 @@ class MainActivity : ComponentActivity() {
         surface.addView(overlay, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.WHITE)
+            setBackgroundColor(surfaceColor)
             isClickable = true
             visibility = View.GONE
         }
         drawer = panel
         overlay.addView(panel)
         panel.addView(header)
-        header.addView(button("保存") {
+        header.addView(button(t(R.string.save)) {
             saveInk(active, view.ink, view.readingPosition().page)
         })
 
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val pen = button("笔 ✓") {}
-        val eraser = button("橡皮") {}
-        pen.setOnClickListener { view.eraser = false; pen.text = "笔 ✓"; eraser.text = "橡皮" }
-        eraser.setOnClickListener { view.eraser = true; eraser.text = "橡皮 ✓"; pen.text = "笔" }
+        val pen = button("") {}
+        val eraser = button("") {}
+        fun updatePenButtons() {
+            pen.text = t(R.string.pen) + if (view.eraser) "" else " ✓"
+            eraser.text = t(R.string.eraser) + if (view.eraser) " ✓" else ""
+        }
+        updatePenButtons()
+        pen.setOnClickListener { view.eraser = false; updatePenButtons() }
+        eraser.setOnClickListener { view.eraser = true; updatePenButtons() }
         tools.addView(pen)
         tools.addView(eraser)
-        tools.addView(button("颜色") { chooseColor(view) })
-        tools.addView(button("粗细") { chooseWidth(view) })
-        tools.addView(button("撤销") { view.undo() })
-        tools.addView(button("重做") { view.redo() })
+        tools.addView(button(t(R.string.color)) { chooseColor(view) })
+        tools.addView(button(t(R.string.width)) { chooseWidth(view) })
+        tools.addView(button(t(R.string.undo)) { view.undo() })
+        tools.addView(button(t(R.string.redo)) { view.redo() })
         panel.addView(HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
             addView(tools)
         })
-        val handle = button("工具 ▾") {}
+        val handle = button(t(R.string.tools)) {}
         overlay.addView(handle, LinearLayout.LayoutParams(-2, dp(40)).apply { gravity = Gravity.END })
         fun expand(open: Boolean) {
             panel.visibility = if (open) View.VISIBLE else View.GONE
-            handle.text = if (open) "收起 ▴" else "工具 ▾"
+            handle.text = if (open) t(R.string.collapse) else t(R.string.tools)
         }
         toggleDrawer = ::expand
+        expand(expanded)
         handle.setOnClickListener { expand(panel.visibility != View.VISIBLE) }
         var downY = 0f
         handle.setOnTouchListener { v, event ->
@@ -334,7 +366,7 @@ class MainActivity : ComponentActivity() {
                             active.requests.remove(key)
                             active.cache.put(key, it)
                             paper?.invalidate()
-                        }.onFailure { showStatus("第 ${page + 1} 页无法显示。\n${message(it)}") }
+                        }.onFailure { showStatus(t(R.string.render_failed, page + 1, message(it))) }
                     }
                 }
             }
@@ -342,44 +374,23 @@ class MainActivity : ComponentActivity() {
         return active.cache.snapshot().entries.lastOrNull { it.key.first == page }?.value
     }
 
-    private fun settings(active: Session, view: PaperView) {
-        val options = arrayOf("横屏（关闭时为竖屏）", "左右翻页（关闭时为上下滚动）")
-        AlertDialog.Builder(this).setTitle("当前试卷")
-            .setMultiChoiceItems(options, booleanArrayOf(active.preferences.landscape, active.preferences.horizontal)) {
-                _, option, checked ->
-                active.preferences = if (option == 0) active.preferences.copy(landscape = checked)
-                    else active.preferences.copy(horizontal = checked)
-                view.useHorizontal(active.preferences.horizontal)
-                val preferences = active.preferences
-                io.execute { files.remember(active.exam.id, preferences) }
-                orient(active.preferences)
-            }
-            .setPositiveButton("完成", null)
-            .setNeutralButton("清空笔迹") { _, _ ->
-                AlertDialog.Builder(this).setTitle("清空这份试卷的笔迹？")
-                    .setNegativeButton("取消", null)
-                    .setPositiveButton("清空") { _, _ -> view.clear() }
-                    .show()
-            }.show()
-    }
-
     private fun chooseColor(view: PaperView) {
-        val names = arrayOf("蓝色", "黑色", "红色", "绿色", "紫色")
+        val names = arrayOf(t(R.string.blue), t(R.string.black), t(R.string.red), t(R.string.green), t(R.string.purple))
         val colors = intArrayOf(0xFF1247AB.toInt(), Color.BLACK, 0xFFD52A30.toInt(), 0xFF197442.toInt(), 0xFF7438A5.toInt())
-        AlertDialog.Builder(this).setTitle("笔迹颜色")
+        dialogBuilder().setTitle(t(R.string.ink_color))
             .setSingleChoiceItems(names, colors.indexOf(view.penColor)) { dialog, index ->
                 view.penColor = colors[index]
                 dialog.dismiss()
-            }.setNegativeButton("取消", null).show()
+            }.setNegativeButton(t(R.string.cancel), null).show()
     }
 
     private fun chooseWidth(view: PaperView) {
         val widths = floatArrayOf(0.002f, 0.004f, 0.007f, 0.010f)
-        AlertDialog.Builder(this).setTitle("笔迹粗细")
-            .setSingleChoiceItems(arrayOf("细", "中", "粗", "特粗"), widths.indexOfFirst { it == view.penWidth }) { dialog, index ->
+        dialogBuilder().setTitle(t(R.string.ink_width))
+            .setSingleChoiceItems(arrayOf(t(R.string.thin), t(R.string.medium), t(R.string.thick), t(R.string.extra_thick)), widths.indexOfFirst { it == view.penWidth }) { dialog, index ->
                 view.penWidth = widths[index]
                 dialog.dismiss()
-            }.setNegativeButton("取消", null).show()
+            }.setNegativeButton(t(R.string.cancel), null).show()
     }
 
     private fun saveInk(active: Session, ink: Ink, page: Int) {
@@ -389,7 +400,7 @@ class MainActivity : ComponentActivity() {
             val pending = try {
                 files.stage(active.exam, ink)
             } catch (error: Exception) {
-                runOnUiThread { if (active == session) showStatus("无法暂存笔迹。\n${message(error)}") }
+                runOnUiThread { if (active == session) showStatus(t(R.string.stage_failed, message(error))) }
                 return@execute
             }
             files.markEdited(active.exam.id, active.targetName, page, active.target)
@@ -417,11 +428,11 @@ class MainActivity : ComponentActivity() {
     private fun requestFolder(active: Session) {
         if (active.choosingFolder) return
         active.choosingFolder = true
-        AlertDialog.Builder(this)
-            .setTitle("需要选择保存目录")
-            .setMessage("无法写回 PDF，也无法在原目录自动创建副本。请选择原目录或另一个可写的目录。")
-            .setNegativeButton("稍后") { _, _ -> active.choosingFolder = false }
-            .setPositiveButton("选择目录") { _, _ ->
+        dialogBuilder()
+            .setTitle(t(R.string.folder_required))
+            .setMessage(t(R.string.folder_reason))
+            .setNegativeButton(t(R.string.later)) { _, _ -> active.choosingFolder = false }
+            .setPositiveButton(t(R.string.choose_folder)) { _, _ ->
                 folderRequest = active
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
@@ -482,16 +493,101 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private fun updateAppearance(english: Boolean, dark: Boolean) {
+        locale = if (english) Locale.ENGLISH else Locale.SIMPLIFIED_CHINESE
+        night = dark
+        val config = Configuration().apply { setLocale(this@MainActivity.locale) }
+        val localized = createConfigurationContext(config)
+        val theme = if (dark) R.style.Theme_Converter_Night else R.style.Theme_MyApplication
+        ui = ContextThemeWrapper(localized, theme)
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+
+    private fun settings(active: Session? = null, view: PaperView? = null) {
+        val options = LinearLayout(ui).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+        }
+        fun choices(heading: Int, first: String, second: String, useSecond: Boolean): Pair<RadioGroup, Int> {
+            options.addView(label(t(heading)).apply { setTypeface(typeface, Typeface.BOLD) })
+            val group = RadioGroup(ui)
+            val firstButton = RadioButton(ui).apply { id = View.generateViewId(); text = first }
+            val secondButton = RadioButton(ui).apply { id = View.generateViewId(); text = second }
+            group.addView(firstButton)
+            group.addView(secondButton)
+            group.check(if (useSecond) secondButton.id else firstButton.id)
+            options.addView(group)
+            return group to secondButton.id
+        }
+        val (languages, englishId) = choices(R.string.language, "中文", "English", locale == Locale.ENGLISH)
+        val (tones, nightId) = choices(R.string.tone, t(R.string.day), t(R.string.night), night)
+        val landscape = CheckBox(ui).apply {
+            text = t(R.string.landscape)
+            isChecked = active?.preferences?.landscape == true
+        }
+        val horizontal = CheckBox(ui).apply {
+            text = t(R.string.horizontal)
+            isChecked = active?.preferences?.horizontal == true
+        }
+        val dialog = dialogBuilder()
+            .setTitle(t(R.string.settings))
+            .setView(android.widget.ScrollView(ui).apply { addView(options) })
+            .setNegativeButton(t(R.string.cancel), null)
+            .setPositiveButton(t(R.string.ok)) { _, _ ->
+                if (active != null && view != null) {
+                    active.preferences = active.preferences.copy(
+                        landscape = landscape.isChecked, horizontal = horizontal.isChecked
+                    )
+                    view.useHorizontal(active.preferences.horizontal)
+                    val preferences = active.preferences
+                    io.execute { files.remember(active.exam.id, preferences) }
+                    orient(preferences)
+                }
+                val english = languages.checkedRadioButtonId == englishId
+                val dark = tones.checkedRadioButtonId == nightId
+                if (english != (locale == Locale.ENGLISH) || dark != night) {
+                    appearance.edit().putBoolean("english", english).putBoolean("night", dark).apply()
+                    updateAppearance(english, dark)
+                    if (active != null && view != null) showPaper(active, view) else showRecent()
+                }
+            }
+        if (active != null && view != null) {
+            options.addView(label(t(R.string.current_exam)).apply { setTypeface(typeface, Typeface.BOLD) })
+            options.addView(landscape)
+            options.addView(horizontal)
+            dialog.setNeutralButton(t(R.string.clear_ink)) { _, _ ->
+                dialogBuilder().setTitle(t(R.string.clear_confirm))
+                    .setNegativeButton(t(R.string.cancel), null)
+                    .setPositiveButton(t(R.string.clear)) { _, _ -> view.clear() }
+                    .show()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun dialogBuilder(): AlertDialog.Builder {
+        val theme = TypedValue()
+        ui.theme.resolveAttribute(android.R.attr.alertDialogTheme, theme, true)
+        // Dialog windows need the Activity's window token, even with a different theme.
+        return AlertDialog.Builder(this, theme.resourceId)
+    }
+
+    private fun t(id: Int, vararg args: Any): String = ui.getString(id, *args)
+
     private fun orient(preferences: ExamPreferences) {
         requestedOrientation = if (preferences.landscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
     }
 
     private fun showStatus(message: String) {
-        if (!isDestroyed && !isFinishing) AlertDialog.Builder(this)
-            .setMessage(message).setPositiveButton("确定", null).show()
+        if (!isDestroyed && !isFinishing) dialogBuilder()
+            .setMessage(message).setPositiveButton(t(R.string.ok), null).show()
     }
-    private fun message(error: Throwable) = error.localizedMessage ?: "请重试。"
+    private fun message(error: Throwable) =
+        if (error is ExamFileException) t(error.textId) else error.localizedMessage ?: t(R.string.retry)
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
 
     private fun title(value: String) = label(value).apply {
@@ -500,15 +596,17 @@ class MainActivity : ComponentActivity() {
         setPadding(dp(12), dp(10), dp(12), dp(10))
     }
 
-    private fun label(value: String) = TextView(this).apply {
+    private fun label(value: String) = TextView(ui).apply {
         text = value
         textSize = 15f
-        setTextColor(0xFF182E42.toInt())
+        setTextColor(this@MainActivity.textColor)
         layoutParams = ViewGroup.LayoutParams(-1, -2)
     }
 
-    private fun button(value: String, action: () -> Unit) = Button(this).apply {
+    private fun button(value: String, action: () -> Unit) = Button(ui).apply {
         text = value
+        setTextColor(this@MainActivity.textColor)
+        backgroundTintList = ColorStateList.valueOf(if (night) 0xFF354657.toInt() else 0xFFE1EAF3.toInt())
         minWidth = 0
         minimumWidth = 0
         setPadding(dp(9), 0, dp(9), 0)

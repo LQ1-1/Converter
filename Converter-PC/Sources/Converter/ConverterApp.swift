@@ -45,6 +45,13 @@ private struct ConverterWindow: App {
 }
 
 private struct ExamWorkspace: View {
+    @AppStorage("appearance.english") private var english = false
+    @AppStorage("appearance.night") private var night = false
+
+    private enum Status {
+        case selectCrop, cancelled, saved, error(Error)
+    }
+
     @State private var video: VideoExam?
     @State private var duration = 0.0
     @State private var position = 0.0
@@ -54,7 +61,7 @@ private struct ExamWorkspace: View {
     @State private var dragCrop: CGRect?
     @State private var collection: [ExamPage]?
     @State private var progress: Double?
-    @State private var status = ""
+    @State private var status: Status?
     @State private var running: Task<Void, Never>?
     @State private var isTargeted = false
     @State private var showExportFolder = false
@@ -67,6 +74,7 @@ private struct ExamWorkspace: View {
                 Text("Converter").font(.title2.bold())
                 Spacer()
                 if let video { Text(video.url.lastPathComponent).lineLimit(1).foregroundStyle(.secondary) }
+                settingsMenu
             }
             Divider()
             if let preview {
@@ -75,13 +83,13 @@ private struct ExamWorkspace: View {
                         frameView(preview)
                         if collection != nil {
                             Slider(value: $position, in: 0...max(0.01, duration - 0.05))
-                                .accessibilityLabel("视频时间轴")
+                                .accessibilityLabel(localized("视频时间轴", "Video timeline"))
                             HStack {
                                 Button { step(-1.0 / 30) } label: { Image(systemName: "backward.frame") }
                                 Button { step(1.0 / 30) } label: { Image(systemName: "forward.frame") }
                                 Text(clock(position)).monospacedDigit()
                                 Spacer()
-                                Button("添加这一帧") {
+                                Button(localized("添加这一帧", "Add This Frame")) {
                                     guard let exactFrame else { return }
                                     collection?.append(exactFrame)
                                     collection?.sort { CMTimeCompare($0.time, $1.time) < 0 }
@@ -90,12 +98,12 @@ private struct ExamWorkspace: View {
                             }
                         } else {
                             HStack {
-                                Button("重置裁剪") { crop = VideoExam.full }.disabled(progress != nil)
+                                Button(localized("重置裁剪", "Reset Crop")) { crop = VideoExam.full }.disabled(progress != nil)
                                 Spacer()
                                 if progress != nil {
-                                    Button("取消提取") { running?.cancel() }
+                                    Button(localized("取消提取", "Cancel Extraction")) { running?.cancel() }
                                 } else {
-                                    Button("开始提取", action: extract).buttonStyle(.borderedProminent)
+                                    Button(localized("开始提取", "Extract Pages"), action: extract).buttonStyle(.borderedProminent)
                                 }
                             }
                         }
@@ -105,18 +113,20 @@ private struct ExamWorkspace: View {
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "film").font(.system(size: 46)).foregroundStyle(.secondary)
-                    Text("拖入本地视频").font(.title3.weight(.semibold))
+                    Text(localized("拖入本地视频", "Drop a local video here")).font(.title3.weight(.semibold))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(.quaternary.opacity(isTargeted ? 0.8 : 0.35), in: RoundedRectangle(cornerRadius: 14))
             }
-            if let progress { ProgressView("正在读取视频", value: progress) }
-            if !status.isEmpty { Text(status).foregroundStyle(.secondary).textSelection(.enabled) }
+            if let progress { ProgressView(localized("正在读取视频", "Reading video"), value: progress) }
+            if let status { Text(statusText(status)).foregroundStyle(.secondary).textSelection(.enabled) }
             if let exported {
-                Button("在访达中显示 PDF") { NSWorkspace.shared.activateFileViewerSelecting([exported]) }
+                Button(localized("在访达中显示 PDF", "Show PDF in Finder")) { NSWorkspace.shared.activateFileViewerSelecting([exported]) }
             }
         }
         .padding(20)
+        .preferredColorScheme(night ? .dark : .light)
+        .environment(\.locale, Locale(identifier: english ? "en" : "zh-Hans"))
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
             guard allowDrop, progress == nil, providers.count == 1, let provider = providers.first else {
                 return false
@@ -134,6 +144,39 @@ private struct ExamWorkspace: View {
         .onDisappear { running?.cancel() }
         .fileImporter(isPresented: $showExportFolder, allowedContentTypes: [.folder]) { result in
             if case let .success(folder) = result { export(to: folder, canSelectFolder: true) }
+        }
+    }
+
+    private var settingsMenu: some View {
+        Menu(localized("设置", "Settings")) {
+            Picker(localized("语言", "Language"), selection: $english) {
+                Text("中文").tag(false)
+                Text("English").tag(true)
+            }
+            Picker(localized("色调", "Theme"), selection: $night) {
+                Text(localized("白天", "Day")).tag(false)
+                Text(localized("黑夜", "Night")).tag(true)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func localized(_ chinese: String, _ englishText: String) -> String {
+        english ? englishText : chinese
+    }
+
+    private func statusText(_ status: Status) -> String {
+        switch status {
+        case .selectCrop:
+            return localized("拖动框选试卷区域，或使用整个画面。",
+                             "Drag to select the exam area, or use the full frame.")
+        case .cancelled:
+            return localized("已取消提取。", "Extraction cancelled.")
+        case .saved:
+            return localized("已保存 PDF。", "PDF saved.")
+        case let .error(error):
+            if english, let examError = error as? ExamError { return examError.englishDescription }
+            return error.localizedDescription
         }
     }
 
@@ -174,7 +217,7 @@ private struct ExamWorkspace: View {
 
     private func thumbnails(_ pages: [ExamPage]) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("共 \(pages.count) 页").font(.headline)
+            Text(localized("共 \(pages.count) 页", pages.count == 1 ? "1 page" : "\(pages.count) pages")).font(.headline)
             ScrollView {
                 LazyVStack(spacing: 10) {
                     ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
@@ -182,7 +225,7 @@ private struct ExamWorkspace: View {
                             Image(decorative: page.image, scale: 1).resizable().scaledToFit()
                                 .frame(width: 112, height: 72)
                             VStack(alignment: .leading) {
-                                Text("第 \(index + 1) 页")
+                                Text(localized("第 \(index + 1) 页", "Page \(index + 1)"))
                                 Text(clock(page.time.seconds)).font(.caption.monospacedDigit())
                             }
                             Spacer()
@@ -190,12 +233,12 @@ private struct ExamWorkspace: View {
                                 collection?.removeAll { $0.id == page.id }
                                 exported = nil
                             } label: { Image(systemName: "trash") }
-                                .help("删除该页")
+                                .help(localized("删除该页", "Delete Page"))
                         }
                     }
                 }
             }
-            Button("导出 PDF") {
+            Button(localized("导出 PDF", "Export PDF")) {
                 guard let video else { return }
                 export(to: video.url.deletingLastPathComponent(), canSelectFolder: true)
             }
@@ -220,8 +263,8 @@ private struct ExamWorkspace: View {
                 crop = VideoExam.full
                 position = 0
                 exported = nil
-                status = "拖动框选试卷区域，或使用整个画面。"
-            } catch { status = error.localizedDescription }
+                status = .selectCrop
+            } catch { status = .error(error) }
         }
     }
 
@@ -229,18 +272,18 @@ private struct ExamWorkspace: View {
         guard let video else { return }
         let region = crop
         progress = 0
-        status = ""
+        status = nil
         running = Task {
             defer { progress = nil }
             do {
                 collection = try await video.extract(crop: region) { fraction in
                     DispatchQueue.main.async { if progress != nil { progress = fraction } }
                 }
-                status = collection?.isEmpty == true ? ExamError.noPages.localizedDescription : ""
+                status = collection?.isEmpty == true ? .error(ExamError.noPages) : nil
                 await seek()
             } catch is CancellationError {
-                status = "已取消提取。"
-            } catch { status = error.localizedDescription }
+                status = .cancelled
+            } catch { status = .error(error) }
         }
     }
 
@@ -254,14 +297,14 @@ private struct ExamWorkspace: View {
             exactFrame = ExamPage(time: frame.time, image: try VideoExam.crop(frame.image, to: crop))
         } catch is CancellationError {
         } catch {
-            if !Task.isCancelled { status = error.localizedDescription }
+            if !Task.isCancelled { status = .error(error) }
         }
     }
 
     private func export(to folder: URL, canSelectFolder: Bool) {
         guard let video, let collection, allowDrop else { return }
         allowDrop = false
-        status = ""
+        status = nil
         Task {
             defer { allowDrop = true }
             do {
@@ -270,9 +313,9 @@ private struct ExamWorkspace: View {
                     defer { if hasAccess { folder.stopAccessingSecurityScopedResource() } }
                     return try video.export(collection, to: folder)
                 }.value
-                status = "已保存 PDF。"
+                status = .saved
             } catch {
-                status = error.localizedDescription
+                status = .error(error)
                 showExportFolder = canSelectFolder
             }
         }

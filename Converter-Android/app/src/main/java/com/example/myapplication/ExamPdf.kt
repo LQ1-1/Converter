@@ -51,7 +51,7 @@ class ExamPdf private constructor(
         fun open(file: File): ExamPdf {
             val document = load(file)
             try {
-                require(document.numberOfPages > 0) { "PDF 没有页面。" }
+                if (document.numberOfPages == 0) throw ExamFileException(R.string.empty_pdf)
                 val ink = mutableMapOf<Int, List<Stroke>>()
                 val sizes = document.pages.mapIndexed { index, page ->
                     val geometry = PageGeometry(page)

@@ -33,6 +33,11 @@ class PaperView(
         strokeJoin = Paint.Join.ROUND
     }
     private val photo = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    fun setNightMode(night: Boolean) {
+        setBackgroundColor(if (night) 0xFF10151A.toInt() else 0xFFE3E8EC.toInt())
+    }
+
     private var horizontal = initial.horizontal
     private var page = initial.position.page.coerceIn(sizes.indices)
     private var initialPosition: ReadingPosition? = initial.position
@@ -62,7 +67,7 @@ class PaperView(
     init {
         setBackgroundColor(0xFFE3E8EC.toInt())
         isFocusable = true
-        contentDescription = "试卷阅读和手写区域"
+        contentDescription = context.getString(R.string.paper_description)
     }
 
     fun startInk(current: Ink) { ink = current; invalidate() }
