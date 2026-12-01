@@ -1,25 +1,31 @@
+Hallo Leute, ich bin Anfänger für Deutsch. In letzter Zeit bereite ich mich für die Goethe-Prüfung vor. Auf der Website von Goethe-Instituts habe ich nur wenige Übungsmaterialien gefunden. Auf Youtube habe ich viele Videos mit Prüfungsaufgaben entdeckt, z.B. Guru Talks, Grenzenlosci u.s.w. Beim Üben am Computer oder auf dem Handy fand ich es ein bisschen umständlich, mit den Aufgaben im Video zu arbeiten. Besonders auf dem Handy fiel es mir schwer, die Bilder zu bearbeiten. Deshalb habe ich  diese Tool gemacht, von Video zu PDF zu wechseln. Dann mann kann auf die Aufgaben mit dem S-Pen schreiben und sie zum Lesen mit zwei Fingern vergrößern.
+
+Vielen Dank an Guru Talks, Grenzenlosci und alle anderen YouTube-Kanäle, die solche Übungsvideos zur Verfügung stellen. Eure Videos helfen mir sehr bei der Prüfungsvorbereitung!
+
+
+
 # Converter
 
-把社交平台上以视频形式展示的试卷制作成 PDF，再在三星手机上用 S Pen 作答。
+Converter turns exam papers shown in social media videos into PDFs that you can write on with an S Pen on a Samsung phone.
 
-| 模块 | 用途 |
+| App | What it does |
 | --- | --- |
-| [Mac 端 · Swift](Converter-PC/README.md) | 从本地视频提取稳定画面，预览、整理并导出 PDF。 |
-| [安卓端 · Kotlin](Converter-Android/README.md) | 浏览 PDF，手写作答并手动保存笔迹。 |
+| [Mac app (Swift)](Converter-PC/README.md) | Extracts stable frames from a local video and lets you preview and organize the pages before exporting them as a PDF. |
+| [Android app (Kotlin)](Converter-Android/README.md) | Lets you browse PDFs, write your answers by hand, and save your annotations manually. |
 
-## 使用流程
+## How to use Converter
 
-1. 在 Mac 上把本地视频拖进应用，确认裁剪范围，开始提取。建议使用试卷在画面中的位置和大小固定、每页能完整显示的视频。
-2. 在缩略图中检查顺序，删除多余页面，必要时从时间轴补帧。导出的 PDF 默认保存在视频旁边，题目页和答案页按原顺序排列。
-3. 手动把 PDF 传到手机，在 Converter 首页点「浏览 PDF 文件」打开。用 S Pen 写字，用手指翻阅或双指缩放，完成后在工具抽屉中点「保存」。如需做听力题，单独播放音频。
+1. On your Mac, drag a local video into the app, confirm the crop area, and start extraction. For best results, choose a video that shows each page in full and keeps the exam paper at a consistent position and size.
+2. Review the page order in the thumbnail view, remove unwanted pages, and add any missing frames from the timeline. By default, the app saves the PDF in the same folder as the video, with the question and answer pages in their original order.
+3. Transfer the PDF to your phone and tap **Browse PDF files** (浏览 PDF 文件) on the Converter home screen to open it. Write with the S Pen, swipe with one finger to browse, and pinch with two fingers to zoom. When you finish, tap **Save** (保存) in the tool drawer. For listening exercises, play the audio separately.
 
-## 验证情况
+## Testing
 
-Mac 端已经用本地 `Example Exam Material/` 中的两段视频验证提取与 PDF 输出。歌德 A1 样例导出 28 页，B1 样例导出 11 页。该素材目录由 Git 忽略。
+On the Mac, frame extraction and PDF export were tested with two videos from the local `Example Exam Material/` folder. The Goethe A1 sample produced a 28-page PDF, and the B1 sample produced an 11-page PDF. Git ignores this folder.
 
-安卓端已经通过构建和本地 PDF 笔迹回读检查。Galaxy S24 Ultra 上的 S Pen 交互和「我的文件」写回权限还需实机验证。
+The Android app built successfully, and a local check confirmed that saved PDF annotations could be read back. S Pen input and permission to save changes back to files opened through Samsung My Files still need to be tested on a Galaxy S24 Ultra.
 
-## 项目记录
+## Project documentation
 
-- [设计决策](docs/design/DESIGN_DECISIONS.md)
-- [项目交接](docs/handoff/HANDOFF.md)
+- [Design decisions](docs/design/DESIGN_DECISIONS.md)
+- [Project handoff](docs/handoff/HANDOFF.md)
