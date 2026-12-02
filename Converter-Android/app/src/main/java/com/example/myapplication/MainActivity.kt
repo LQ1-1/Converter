@@ -303,7 +303,6 @@ class MainActivity : ComponentActivity() {
             visibility = View.GONE
         }
         drawer = panel
-        overlay.addView(panel)
         panel.addView(header)
         header.addView(button(t(R.string.save)) {
             saveInk(active, view.ink, view.readingPosition().page)
@@ -312,13 +311,17 @@ class MainActivity : ComponentActivity() {
         val tools = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         val pen = button("") {}
         val eraser = button("") {}
-        fun updatePenButtons() {
+        val quickTool = button("") {}
+        fun selectTool(useEraser: Boolean) {
+            view.eraser = useEraser
+            quickTool.text = t(if (useEraser) R.string.eraser else R.string.pen)
             pen.text = t(R.string.pen) + if (view.eraser) "" else " ✓"
             eraser.text = t(R.string.eraser) + if (view.eraser) " ✓" else ""
         }
-        updatePenButtons()
-        pen.setOnClickListener { view.eraser = false; updatePenButtons() }
-        eraser.setOnClickListener { view.eraser = true; updatePenButtons() }
+        selectTool(view.eraser)
+        quickTool.setOnClickListener { selectTool(!view.eraser) }
+        pen.setOnClickListener { selectTool(false) }
+        eraser.setOnClickListener { selectTool(true) }
         tools.addView(pen)
         tools.addView(eraser)
         tools.addView(button(t(R.string.color)) { chooseColor(view) })
@@ -330,7 +333,11 @@ class MainActivity : ComponentActivity() {
             addView(tools)
         })
         val handle = button(t(R.string.tools)) {}
-        overlay.addView(handle, LinearLayout.LayoutParams(-2, dp(40)).apply { gravity = Gravity.END })
+        val corners = FrameLayout(this)
+        corners.addView(handle, FrameLayout.LayoutParams(-2, dp(40), Gravity.LEFT))
+        corners.addView(quickTool, FrameLayout.LayoutParams(-2, dp(40), Gravity.RIGHT))
+        overlay.addView(corners)
+        overlay.addView(panel)
         fun expand(open: Boolean) {
             panel.visibility = if (open) View.VISIBLE else View.GONE
             handle.text = if (open) t(R.string.collapse) else t(R.string.tools)
