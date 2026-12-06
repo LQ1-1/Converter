@@ -9,6 +9,11 @@ struct ConverterApp: App {
         let args = CommandLine.arguments
         guard args.count == 4, args[1] == "--extract" else {
             NSApplication.shared.setActivationPolicy(.regular)
+            if Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") == nil,
+               let iconURL = Bundle.module.url(forResource: "AppIcon", withExtension: "icns"),
+               let icon = NSImage(contentsOf: iconURL) {
+                NSApplication.shared.applicationIconImage = icon
+            }
             NSApplication.shared.activate(ignoringOtherApps: true)
             Self.runApp()
             return

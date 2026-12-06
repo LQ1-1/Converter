@@ -13,6 +13,8 @@ Mac 应用使用 SwiftUI 提供界面，用 AVFoundation 在后台解码本地�
   swift run Converter
   ```
 
+- **访达**。在本模块目录运行 `./scripts/build-app.sh`，即可双击 `.build/Converter.app`，也可以把它拖到「应用程序」文件夹。访达和程序坞都会显示 Converter 的图标。
+
 ## 外观与语言
 
 点窗口右上角的「设置」，可独立切换中文／English 和白天／黑夜。设置即时生效，重启后保留。黑夜模式调整窗口界面，视频预览、缩略图和导出的 PDF 保持源画面颜色，便于检查裁剪和导出效果。

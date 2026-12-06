@@ -4,5 +4,10 @@ import PackageDescription
 let package = Package(
     name: "Converter",
     platforms: [.macOS(.v13)],
-    targets: [.executableTarget(name: "Converter")]
+    targets: [
+        .executableTarget(
+            name: "Converter",
+            resources: [.copy("Resources/AppIcon.icns")]
+        )
+    ]
 )
