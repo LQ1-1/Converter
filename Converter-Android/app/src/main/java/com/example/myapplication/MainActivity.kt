@@ -38,6 +38,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import java.io.File
 import java.util.concurrent.Executors
@@ -263,6 +264,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun showPaper(active: Session, existing: PaperView? = null) {
+        WindowCompat.getInsetsController(window, root).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.statusBars())
+        }
         val expanded = drawer?.visibility == View.VISIBLE
         if (existing != null) (existing.parent as? ViewGroup)?.removeView(existing)
         root.removeAllViews()
@@ -473,6 +478,10 @@ class MainActivity : ComponentActivity() {
 
     private fun closeExam() {
         val active = session ?: return
+        WindowCompat.getInsetsController(window, root).apply {
+            show(WindowInsetsCompat.Type.statusBars())
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_DEFAULT
+        }
         paper?.publishPosition()
         session = null
         paper = null
