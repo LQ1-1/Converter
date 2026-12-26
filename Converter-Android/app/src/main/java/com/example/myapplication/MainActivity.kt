@@ -148,13 +148,13 @@ class MainActivity : ComponentActivity() {
     private fun confirmLeaveExam() {
         val active = session ?: return
         val view = paper
-        if (view == null) {
+        if (view == null || !view.hasUnsavedChanges) {
             leaveExam()
             return
         }
         confirm(
             t(R.string.exit_confirm_title),
-            t(if (view.hasUnsavedChanges) R.string.exit_confirm_message else R.string.exit_exam_confirm),
+            t(R.string.exit_confirm_message),
             confirmLabel = t(R.string.save_and_leave), dismissLabel = t(R.string.leave_without_saving),
             cancelLabel = t(R.string.cancel),
             onConfirm = {

@@ -62,7 +62,6 @@
     <string name="read_folder_failed">无法读取目录。</string>
     <string name="create_pdf_failed">无法在这里创建 PDF。</string>
     <string name="empty_pdf">PDF 没有页面。</string>
-    <string name="exit_exam_confirm">要退出当前试卷吗？</string>
     <string name="exit_confirm_title">是否确认退出？</string>
     <string name="exit_confirm_message">当前试卷有未保存的笔迹。</string>
     <string name="save_and_leave">保存并返回</string>
