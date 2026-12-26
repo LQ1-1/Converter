@@ -62,6 +62,9 @@ class MainActivity : ComponentActivity() {
     private var generation = 0
     private var folderRequest: Session? = null
     private var currentUri: Uri? = null
+    private var confirmingExit = false
+    private var quitting = false
+    private val backColor get() = if (night) 0xFFB71C1C.toInt() else 0xFF8B0000.toInt()
 
     private class Session(val exam: OpenExam, var preferences: ExamPreferences) {
         val cache = object : LruCache<Pair<Int, Int>, Bitmap>(48 * 1024 * 1024) {
@@ -74,6 +77,9 @@ class MainActivity : ComponentActivity() {
         var choosingFolder = false
         @Volatile var folderNeeded = false
         var editingPage = 0
+        var savingInk: Ink? = null
+        var exitAfterSave: (() -> Unit)? = null
+        fun cancelPendingExit() { exitAfterSave = null }
     }
 
     private val pickPdf = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -91,6 +97,7 @@ class MainActivity : ComponentActivity() {
         val folder = result.data?.data
         if (folder == null) {
             active.choosingFolder = false
+            active.cancelPendingExit()
         } else {
             files.retain(folder, result.data?.flags ?: 0)
             io.execute {
@@ -119,16 +126,13 @@ class MainActivity : ComponentActivity() {
         setContentView(root)
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (confirmingExit || quitting) return
                 if (drawer?.visibility == View.VISIBLE) {
                     toggleDrawer?.invoke(false)
                 } else if (session != null || currentUri != null) {
-                    generation++
-                    closeExam()
-                    showRecent()
+                    confirmLeaveExam()
                 } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                    isEnabled = true
+                    confirmQuitApp()
                 }
             }
         })
@@ -139,6 +143,80 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         readIntent(intent)
+    }
+
+    private fun confirmLeaveExam() {
+        val active = session ?: return
+        val view = paper
+        if (view == null) {
+            leaveExam()
+            return
+        }
+        confirm(
+            t(R.string.exit_confirm_title),
+            t(if (view.hasUnsavedChanges) R.string.exit_confirm_message else R.string.exit_exam_confirm),
+            confirmLabel = t(R.string.save_and_leave), dismissLabel = t(R.string.leave_without_saving),
+            cancelLabel = t(R.string.cancel),
+            onConfirm = {
+                saveInk(active, view.ink, view.readingPosition().page, afterSave = ::leaveExam)
+            },
+            onDismiss = { leaveExam() }
+        )
+    }
+
+    private fun leaveExam() {
+        generation++
+        closeExam()
+        showRecent()
+    }
+
+    private fun confirmQuitApp() {
+        val active = session
+        val view = paper
+        if (active == null || view == null || !view.hasUnsavedChanges) {
+            quitApp()
+            return
+        }
+        confirm(
+            t(R.string.exit_confirm_title), t(R.string.exit_app_confirm),
+            confirmLabel = t(R.string.save_and_quit), dismissLabel = t(R.string.quit_without_saving),
+            cancelLabel = t(R.string.cancel),
+            onConfirm = {
+                saveInk(active, view.ink, view.readingPosition().page, afterSave = ::quitApp)
+            },
+            onDismiss = { quitApp() }
+        )
+    }
+
+    private fun quitApp() {
+        quitting = true
+        finish()
+    }
+
+    private fun confirm(
+        title: String, message: String, confirmLabel: String, dismissLabel: String, cancelLabel: String,
+        onConfirm: () -> Unit, onDismiss: () -> Unit
+    ) {
+        if (confirmingExit) return
+        confirmingExit = true
+        var handled = false
+        dialogBuilder()
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton(confirmLabel) { _, _ ->
+                handled = true
+                confirmingExit = false
+                onConfirm()
+            }
+            .setNegativeButton(dismissLabel) { _, _ ->
+                handled = true
+                confirmingExit = false
+                onDismiss()
+            }
+            .setNeutralButton(cancelLabel, null)
+            .setOnCancelListener { confirmingExit = false }
+            .setOnDismissListener { if (!handled) confirmingExit = false }
+            .show()
     }
 
     private fun readIntent(intent: Intent): Boolean {
@@ -286,11 +364,7 @@ class MainActivity : ComponentActivity() {
         view.setNightMode(night)
         view.contentDescription = t(R.string.paper_description)
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        header.addView(button(t(R.string.back)) {
-            generation++
-            closeExam()
-            showRecent()
-        })
+        header.addView(button(t(R.string.back), color = backColor) { confirmLeaveExam() })
         header.addView(title(active.targetName).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
@@ -405,14 +479,27 @@ class MainActivity : ComponentActivity() {
             }.setNegativeButton(t(R.string.cancel), null).show()
     }
 
-    private fun saveInk(active: Session, ink: Ink, page: Int) {
-        if (active.choosingFolder) return
+    private fun saveInk(
+        active: Session, ink: Ink, page: Int, afterSave: (() -> Unit)? = null
+    ) {
+        if (active.choosingFolder) {
+            afterSave?.let { showStatus(t(R.string.save_failed, t(R.string.folder_required))) }
+            return
+        }
+        active.savingInk = ink
+        active.exitAfterSave = afterSave
         io.execute {
             active.editingPage = page
             val pending = try {
                 files.stage(active.exam, ink)
             } catch (error: Exception) {
-                runOnUiThread { if (active == session) showStatus(t(R.string.stage_failed, message(error))) }
+                runOnUiThread {
+                    if (active == session && !isDestroyed) {
+                        active.cancelPendingExit()
+                        showStatus(if (afterSave != null) t(R.string.save_failed, message(error))
+                            else t(R.string.stage_failed, message(error)))
+                    }
+                }
                 return@execute
             }
             files.markEdited(active.exam.id, active.targetName, page, active.target)
@@ -421,19 +508,36 @@ class MainActivity : ComponentActivity() {
                 return@execute
             }
 
-            try {
-                val original = active.previous.takeIf(File::exists) ?: active.exam.source
-                files.overwrite(active.target, pending, original)
-            } catch (_: Exception) {
+            val original = active.previous.takeIf(File::exists) ?: active.exam.source
+            val written = runCatching { files.overwrite(active.target, pending, original) }
+            if (written.isFailure) {
                 runCatching { files.copyTarget(active.exam.uri, pending) }
                     .onSuccess { onCopied(active, it, pending) }
-                    .onFailure {
+                    .onFailure { error ->
                         active.folderNeeded = true
-                        runOnUiThread { if (active == session && !isDestroyed) requestFolder(active) }
+                        runOnUiThread {
+                            if (active == session && !isDestroyed) {
+                                active.cancelPendingExit()
+                                if (afterSave != null) showStatus(t(R.string.save_failed, message(error)))
+                                requestFolder(active)
+                            }
+                        }
                     }
                 return@execute
             }
             completeSave(active, pending)
+            finishSave(active, ink)
+        }
+    }
+
+    private fun finishSave(active: Session, ink: Ink) {
+        runOnUiThread {
+            if (active == session && !isDestroyed) {
+                paper?.markSaved(ink)
+                val exit = active.exitAfterSave
+                active.exitAfterSave = null
+                exit?.invoke()
+            }
         }
     }
 
@@ -443,7 +547,10 @@ class MainActivity : ComponentActivity() {
         dialogBuilder()
             .setTitle(t(R.string.folder_required))
             .setMessage(t(R.string.folder_reason))
-            .setNegativeButton(t(R.string.later)) { _, _ -> active.choosingFolder = false }
+            .setNegativeButton(t(R.string.later)) { _, _ ->
+                active.choosingFolder = false
+                active.cancelPendingExit()
+            }
             .setPositiveButton(t(R.string.choose_folder)) { _, _ ->
                 folderRequest = active
                 val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
@@ -453,7 +560,10 @@ class MainActivity : ComponentActivity() {
                 val parent = files.originalParent(active.exam.uri)
                 if (parent != null) intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, parent)
                 pickFolder.launch(intent)
-            }.setOnCancelListener { active.choosingFolder = false }.show()
+            }.setOnCancelListener {
+                active.choosingFolder = false
+                active.cancelPendingExit()
+            }.show()
     }
 
     private fun onCopied(active: Session, uri: Uri, pending: File) {
@@ -464,6 +574,7 @@ class MainActivity : ComponentActivity() {
         active.folderNeeded = false
         files.markEdited(active.exam.id, active.targetName, active.editingPage, active.target)
         completeSave(active, pending)
+        finishSave(active, active.savingInk ?: paper?.ink ?: emptyMap())
     }
 
     private fun completeSave(active: Session, pending: File) {
@@ -619,10 +730,10 @@ class MainActivity : ComponentActivity() {
         layoutParams = ViewGroup.LayoutParams(-1, -2)
     }
 
-    private fun button(value: String, action: () -> Unit) = Button(ui).apply {
+    private fun button(value: String, color: Int? = null, action: () -> Unit) = Button(ui).apply {
         text = value
-        setTextColor(this@MainActivity.textColor)
-        backgroundTintList = ColorStateList.valueOf(if (night) 0xFF354657.toInt() else 0xFFE1EAF3.toInt())
+        setTextColor(if (color != null) Color.WHITE else this@MainActivity.textColor)
+        backgroundTintList = ColorStateList.valueOf(color ?: if (night) 0xFF354657.toInt() else 0xFFE1EAF3.toInt())
         minWidth = 0
         minimumWidth = 0
         setPadding(dp(9), 0, dp(9), 0)

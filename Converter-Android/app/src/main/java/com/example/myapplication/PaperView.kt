@@ -26,6 +26,8 @@ class PaperView(
     var eraser = false
     var ink: Ink = emptyMap()
         private set
+    private var savedInk: Ink = emptyMap()
+    val hasUnsavedChanges: Boolean get() = ink != savedInk
     private val undo = ArrayDeque<Ink>()
     private val redo = ArrayDeque<Ink>()
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -70,7 +72,9 @@ class PaperView(
         contentDescription = context.getString(R.string.paper_description)
     }
 
-    fun startInk(current: Ink) { ink = current; invalidate() }
+    fun startInk(current: Ink) { ink = current; savedInk = current; invalidate() }
+
+    fun markSaved(saved: Ink) { savedInk = saved }
 
     fun useHorizontal(value: Boolean) {
         if (value == horizontal) return

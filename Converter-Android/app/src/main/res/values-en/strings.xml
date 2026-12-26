@@ -62,4 +62,13 @@
     <string name="read_folder_failed">Could not read the folder.</string>
     <string name="create_pdf_failed">Could not create a PDF in this folder.</string>
     <string name="empty_pdf">The PDF has no pages.</string>
+    <string name="exit_exam_confirm">Leave this PDF?</string>
+    <string name="exit_confirm_title">Leave this PDF?</string>
+    <string name="exit_confirm_message">This PDF has unsaved handwriting.</string>
+    <string name="save_and_leave">Save and go back</string>
+    <string name="leave_without_saving">Discard and go back</string>
+    <string name="exit_app_confirm">You have unsaved changes. Quit the app?</string>
+    <string name="save_and_quit">Save and quit</string>
+    <string name="quit_without_saving">Discard and quit</string>
+    <string name="save_failed">Could not save.\n%1$s</string>
 </resources>
